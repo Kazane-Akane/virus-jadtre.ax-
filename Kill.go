@@ -5,27 +5,26 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 	"unsafe"
 )
 
 // 常量定义
 const (
-	GENERIC_READ         = 0x80000000
-	GENERIC_WRITE        = 0x40000000
-	OPEN_EXISTING        = 3
-	FILE_FLAG_SEQUENTIAL_SCAN = 0x08000000
-	FILE_FLAG_WRITE_THROUGH   = 0x80000000
-	FILE_BEGIN           = 0
+	GENERIC_READ                = 0x80000000
+	GENERIC_WRITE               = 0x40000000
+	OPEN_EXISTING               = 3
+	FILE_FLAG_SEQUENTIAL_SCAN   = 0x08000000
+	FILE_FLAG_WRITE_THROUGH     = 0x80000000
+	FILE_BEGIN                  = 0
 )
 
 // PE头信息结构
 type PEHeadInfo struct {
-	SectionCountData   []byte
-	OEPAddressData     []byte
-	AddressLengthData  []byte
-	SectionCountOffset int32
-	OEPAddressOffset   int32
+	SectionCountData    []byte
+	OEPAddressData      []byte
+	AddressLengthData   []byte
+	SectionCountOffset  int32
+	OEPAddressOffset    int32
 	AddressLengthOffset int32
 }
 
@@ -41,7 +40,7 @@ type VirusInfo struct {
 
 // 病毒特征码
 var (
-	VirusFeatureCode = []byte{85, 139, 236, 129, 236, 108, 1, 0, 0, 51, 192, 83, 86, 87, 137, 69, 220}
+	VirusFeatureCode       = []byte{85, 139, 236, 129, 236, 108, 1, 0, 0, 51, 192, 83, 86, 87, 137, 69, 220}
 	OriginalOEPFeatureCode = []byte{137, 69, 252, 100, 161, 48, 0, 0, 0, 137, 69, 216, 139, 69, 252}
 	OriginalOEPJmpFeatureCode = []byte{141, 133, 148, 254, 255, 255, 80, 255, 85, 244, 95, 94, 91, 201, 195}
 )
@@ -49,10 +48,7 @@ var (
 func VirusScanKill(scanFile string) int {
 	var X int
 	var hFile uintptr
-	var fSize int64
-	var addr int32
 	var headData []byte
-	var numberSize uint32
 	var isInfect int
 	var OEPAddr int32
 	var virusFeatureCodeAddr int32
@@ -80,8 +76,8 @@ func VirusScanKill(scanFile string) int {
 	}
 	defer closeFile(hFile)
 
-	// 获取文件大小
-	fSize, err = getFileSize(hFile)
+	// 获取文件大小（虽然返回值未使用，但用于检查错误）
+	_, err = getFileSize(hFile)
 	if err != nil {
 		OutText("获取文件大小失败")
 		return 0
@@ -95,7 +91,7 @@ func VirusScanKill(scanFile string) int {
 		return 0
 	}
 
-	numberSize, err = readFile(hFile, headData)
+	_, err = readFile(hFile, headData)
 	if err != nil {
 		OutText("读取文件头失败")
 		return 0
@@ -122,7 +118,7 @@ func VirusScanKill(scanFile string) int {
 		return 0
 	}
 
-	numberSize, err = readFile(hFile, PEHeadData)
+	_, err = readFile(hFile, PEHeadData)
 	if err != nil {
 		OutText("读取PE头数据失败")
 		return 0
@@ -171,7 +167,7 @@ func VirusScanKill(scanFile string) int {
 		if len(PEHeadData) < int(EPLen)+40 {
 			break
 		}
-		
+
 		EP_buffer = PEHeadData[EPLen-1 : EPLen-1+40]
 
 		// 读取区段大小和地址
@@ -206,7 +202,7 @@ func VirusScanKill(scanFile string) int {
 			return 0
 		}
 
-		numberSize, err = readFile(hFile, virusFeatureBuffer)
+		_, err = readFile(hFile, virusFeatureBuffer)
 		if err != nil {
 			OutText("读取病毒特征码失败")
 			return 0
@@ -221,7 +217,7 @@ func VirusScanKill(scanFile string) int {
 					break
 				}
 			}
-			
+
 			if match {
 				isInfect = 1
 				// 查找原始OEP特征码
@@ -230,14 +226,14 @@ func VirusScanKill(scanFile string) int {
 					if len(virusFeatureBuffer) >= addrIndex+31 {
 						buffer = virusFeatureBuffer[addrIndex+26 : addrIndex+30]
 						originalOEPFeatureAddr = int32(binary.LittleEndian.Uint32(buffer))
-						
+
 						if originalOEPFeatureAddr != 0 {
 							// 查找原始OEP跳转特征码
 							addrIndex = findBytes(virusFeatureBuffer, OriginalOEPJmpFeatureCode)
 							if addrIndex > -1 {
 								addrIndex += len(OriginalOEPJmpFeatureCode) + 1
 								originalOEPAddress = GetOEPAddr(originalOEPFeatureAddr, OEPAddr+int32(addrIndex))
-								
+
 								virusInfo.InfectedEntryPoint = OEPAddr
 								virusInfo.InfectedEntrySize = OEPAddr - EPAddr
 								virusInfo.InfectedEPSectionAddr = PEHeadAddr + EPLen - 41
@@ -265,7 +261,7 @@ func VirusScanKill(scanFile string) int {
 	// 修复阶段
 	if isInfect == 1 {
 		OutText("------------------------------------------------------------------------")
-		
+
 		// 修复EP区段个数
 		OutText(fmt.Sprintf("正在修复EP区段个数：0x%X", PEHeadInfoObj.SectionCountOffset))
 		EPnumber = EPnumber - 1
@@ -274,7 +270,7 @@ func VirusScanKill(scanFile string) int {
 			OutText("设置区段数指针失败")
 			return 0
 		}
-		
+
 		sectionCountBytes := []byte{byte(EPnumber)}
 		_, err = writeFile(hFile, sectionCountBytes)
 		if err != nil {
@@ -289,7 +285,7 @@ func VirusScanKill(scanFile string) int {
 			OutText("设置入口点指针失败")
 			return 0
 		}
-		
+
 		oepBytes := make([]byte, 4)
 		binary.LittleEndian.PutUint32(oepBytes, uint32(originalOEPAddress))
 		_, err = writeFile(hFile, oepBytes)
@@ -305,7 +301,7 @@ func VirusScanKill(scanFile string) int {
 			OutText("设置区段长度指针失败")
 			return 0
 		}
-		
+
 		_, err = writeFile(hFile, PEHeadInfoObj.OEPAddressData)
 		if err != nil {
 			OutText("修复区段长度失败")
@@ -320,7 +316,7 @@ func VirusScanKill(scanFile string) int {
 			OutText("设置感染段指针失败")
 			return 0
 		}
-		
+
 		_, err = writeFile(hFile, buffer)
 		if err != nil {
 			OutText("删除感染段失败")
@@ -344,8 +340,8 @@ func VirusScanKill(scanFile string) int {
 			OutText("设置校验指针失败")
 			return 0
 		}
-		
-		numberSize, err = readFile(hFile, buffer)
+
+		_, err = readFile(hFile, buffer)
 		if err != nil {
 			OutText("读取校验数据失败")
 			return 0
@@ -383,7 +379,7 @@ func findBytes(data []byte, pattern []byte) int {
 	if len(pattern) == 0 || len(data) < len(pattern) {
 		return -1
 	}
-	
+
 	for i := 0; i <= len(data)-len(pattern); i++ {
 		match := true
 		for j := 0; j < len(pattern); j++ {
@@ -460,7 +456,7 @@ func main() {
 		fmt.Println("使用方法: program.exe <文件名>")
 		return
 	}
-	
+
 	result := VirusScanKill(os.Args[1])
 	switch result {
 	case 0:
